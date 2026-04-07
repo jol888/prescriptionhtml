@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="utf-8">
+    <title>诊所处方系统 - 轻量版</title>
+
+
+    <style>
+        /* --- Paged.js 页面定义 --- */
+
+        /* 针对 Paged.js 生成的完整页面容器（包含边距区） */
+        .pagedjs_page::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            /* 强制填满整个 A5 纸张，无视 margin */
+            width: 145mm;
+            height: 210mm;
+
+            /* background-image: url('1.png'); */
+            /* 核心设置：100% 确保图片边缘死死贴住纸张边缘 */
+            background-size: 100% 100%;
+            background-repeat: no-repeat;
+            background-position: center center;
+
+            /* 0.3-0.5 之间，既能看清底图又不影响改代码 */
+            opacity: 0.4;
+            /* 必须是负值或极小值，确保它在文字下方，除非你想让它盖在文字上面观察重影 */
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* 为了让文字浮在背景图上方方便对比，给内容层加个层级 */
+        .pagedjs_page_content {
+            position: relative;
+            z-index: 1;
+        }
+
+        /* 调试技巧：给页面加个红框，看图片是否填满了 A5 */
+        @media screen {
+            .pagedjs_page {
+                outline: 1px solid red;
+                margin-bottom: 20px;
+            }
+        }
+
+        @page {
+            size: 145mm 210mm;
+            margin: 4mm 8mm 2.5mm 5mm;
+        }
+
+        @media print {
+
+            /* 只有在真正打印时才隐藏 */
+            .no-print,
+            button,
+            .pagedjs_margin-notes {
+                display: none !important;
+            }
+
+            /* 移除屏幕上的背景色和外边距 */
+            body {
+                background: none !important;
+                padding: 0 !important;
+            }
+        }
+
+        /* --- 处方排版样式 --- */
+        .prescription-page {
+            font-family: "SimSun", "STSong", serif;
+            color: black;
+            line-height: 1.5;
+            position: relative;
+        }
+
+        .hosp-name {
+            text-align: center;
+            font-family: "SimHei", sans-serif;
+            font-weight: normal;
+            font-size: 1em;
+            margin: 0;
+            /* letter-spacing: 0.em; */
+        }
+
+        .title {
+            text-align: center;
+            font-family: "SimHei", sans-serif;
+            font-size: 1.5rem;
+            margin: 5px 0 25px 0;
+            letter-spacing: 0.1em;
+        }
+
+        .patient-grid {
+            display: grid;
+            grid-template-columns: 1.2fr 1fr 1fr 1.5fr;
+            border-bottom: 2px solid black;
+            padding-bottom: 5px;
+            margin-bottom: 10px;
+        }
+
+        /* 容器不再定义列，只定义行间距 */
+        .patient-container {
+            display: flex;
+            flex-direction: column;
+            line-height: normal;
+            /* 行与行之间的间距 */
+            border-bottom: 2px solid black;
+            padding-bottom: 10px;
+            font-size: 0.86em;
+            /* font-weight: 00; */
+        }
+
+        /* 第一行：姓名(1.5)、性别(1)、年龄(1) */
+        .row-1 {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1.4fr;
+        }
+
+        /* 第二行：科室(1)、日期(2) —— 这里你可以随意定义比例 */
+        .row-2 {
+            display: grid;
+            grid-template-columns: 1.2fr 0.8fr 1.5fr;
+        }
+
+        .row-3 {
+            display: grid;
+            grid-template-columns: 1fr;
+        }
+
+        .patient-container div {
+            margin-bottom: 5px;
+        }
+
+        .patient-container u {
+            padding: 2px 15px;
+            border-bottom: 1.5px solid black;
+            text-decoration: none;
+            font-size: 1em;
+        }
+
+        .patient-container u.short {
+            padding: 2px 5px;
+            border-bottom: 1.5px solid black;
+            text-decoration: none;
+            font-size: 1em;
+        }
+
+        .rp-sign {
+            font-size: 30pt;
+            font-family: "Times New Roman", serif;
+            font-weight: bold;
+            margin: 0px 50px;
+        }
+
+        .med-container {
+            height: 327.5px;
+            font-size: 12pt;
+        }
+
+        .med-row {
+            margin: 10px 30px;
+        }
+
+        .med-main {
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            font-size: 14pt;
+        }
+
+        .med-usage {
+            margin-left: 1.5em;
+            font-size: 10pt;
+            /* margin-top: 3px; */
+        }
+
+        .footer-info {
+            border-top: 2px solid black;
+            padding-top: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .barcode-area {
+            position: absolute;
+            top: 0;
+            right: 0;
+        }
+
+        .panel {
+            width: 300px;
+            padding: 15px;
+            border: 1px solid #ccc;
+            margin-bottom: 20px;
+            display: block;
+            position: fixed;
+            z-index: 1000;
+            background: white;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="panel no-print">
+        <h3>诊断输入</h3>
+        <input type="text" id="in-hosp" value="社区卫生服务中心" placeholder="医院名称" style="width:100%; margin-bottom:10px">
+
+        <div style="display:flex; gap:10px; margin-bottom:10px">
+            <input type="text" id="in-name" value="张三" placeholder="姓名" style="min-width: 0; flex:1">
+            <input type="text" id="in-age" value="32岁" placeholder="年龄" style="min-width: 0; flex:1">
+            <select id="in-gender">
+                <option>男性</option>
+                <option>女性</option>
+            </select>
+        </div>
+
+        <div style="display:flex; gap:10px; margin-bottom:10px">
+            <input type="text" id="in-clinic" value="20260407001" placeholder="门诊号" style="min-width: 0; flex:1">
+            <input type="text" id="in-diag" value="急性呼吸道感染" placeholder="临床诊断" style="min-width: 0; flex:1.5">
+        </div>
+
+        <textarea id="in-meds" rows="5" style="width:100%; margin-bottom:10px" placeholder="药品格式：名称|规格|用法 (每行一个)">
+    阿莫西林胶囊|20粒|口服，一日三次
+    布洛芬缓释胶囊|0.3g*10粒|痛时口服，一次一粒</textarea>
+
+        <button onclick="updatePrescription()"
+            style="width:100%; padding:10px; background:#007bff; color:white; border:none; cursor:pointer">生成处方</button>
+    </div>
+
+    <div id="prescription-output">
+        <div class="prescription-page">
+            <div class="barcode-area"><svg id="barcode"></svg></div>
+
+            <h1 class="hosp-name" id="out-hosp">医院名称</h1>
+            <h2 class="title">处 方 笺</h2>
+
+            <!-- <div class="patient-grid">
+
+               
+                <div>姓名：<u id="out-name"></u></div>
+                <div>性别：<u id="out-gender">男性</u></div>
+                <div>年龄：<u id="out-gender">16岁</u></div>
+                <div>科室：<u id="out-gender">普通精神科</u></div>
+                <div>门诊号：<u id="out-gender">182</u></div>
+                <div>费别：<u id="out-age"></u></div>
+                <div style="grid-column: span 2;">日期：<u>2026</u>年<u>9</u>月<u>10</u>日</div>
+                <div style="grid-column: span 3">临床诊断：<u>急性呼吸道感染</u></div>
+            </div> -->
+
+            <div class="patient-container">
+                <div class="row-1">
+                    <div>姓 名：<u id="out-name">张三</u></div>
+                    <div>性 别：<u id="out-gender">男性</u></div>
+                    <div>年 龄：<u id="out-age">32岁</u></div>
+                    <div>科 室：<u id="out-dept">普通精神科</u></div>
+                </div>
+                <div class="row-2">
+                    <div>门诊号：<u id="out-patid">20260407001</u></div>
+                    <div>费 别：<u id="out-feetype"></u></div>
+                    <div>日期：<u class="short" id="out-year">2026</u>年<u class="short" id="out-month">04</u>月<u
+                            class="short" id="out-day">07</u>日</div>
+                </div>
+                <div class="row-3">
+                    <div>临床诊断：<span id="out-diag">急性呼吸道感染</span></div>
+                </div>
+            </div>
+
+            <div class="rp-sign">R.</div>
+
+            <div class="med-container" id="out-meds">
+            </div>
+
+            <div class="footer-info">
+                <span>医师：<u id="out-doctor">李医生</u></span>
+                <span>金额：<u id="out-doctor">李医生</u></span>
+                <span>日期：2026-04-07</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+
+    <script>
+        // Paged.js 配置：关闭自动渲染，由我们手动触发预览
+        window.PagedConfig = {
+            auto: false,
+            after: (flow) => { console.log("Paged.js 渲染完成", flow) },
+        };
+
+        firstRun = true;
+
+        function updatePrescription() {
+            // --- 1. 获取 Panel 输入值 ---
+            const hosp = document.getElementById('in-hosp').value;
+            const name = document.getElementById('in-name').value;
+            const gender = document.getElementById('in-gender').value;
+            const age = document.getElementById('in-age').value;
+            const clinicNo = document.getElementById('in-clinic').value;
+            const diagnosis = document.getElementById('in-diag').value;
+            const medsRaw = document.getElementById('in-meds').value;
+
+            // --- 2. 填充医院标题 ---
+            document.getElementById('out-hosp').innerText = hosp;
+
+            // --- 3. 填充第一行 (姓名、性别、年龄、科室) ---
+            const row1Us = document.querySelectorAll('.row-1 u');
+            if (row1Us.length >= 3) {
+                row1Us[0].innerText = name;    // 第1个 u 是姓名
+                row1Us[1].innerText = gender;  // 第2个 u 是性别
+                row1Us[2].innerText = age;     // 第3个 u 是年龄
+                // row1Us[3] 是科室，HTML里已有 ID "out-gender"，此处可选填
+            }
+
+            // --- 4. 填充第二行 (门诊号、费别、日期) ---
+            const row2Us = document.querySelectorAll('.row-2 u');
+            if (row2Us.length >= 5) {
+                row2Us[0].innerText = clinicNo; // 第1个 u 是门诊号
+                // row2Us[1] 是费别，维持原样
+
+                // 处理日期：将当前日期拆分
+                const now = new Date();
+                row2Us[2].innerText = now.getFullYear();      // 年
+                row2Us[3].innerText = String(now.getMonth() + 1).padStart(2, '0'); // 月
+                row2Us[4].innerText = String(now.getDate()).padStart(2, '0');      // 日
+            }
+
+            // --- 5. 填充第三行 (临床诊断) ---
+            // 注意：HTML 里的 row-3 目前没有 u 标签，我们直接修改文字内容
+            const row3Div = document.querySelector('.row-3 div');
+            if (row3Div) {
+                row3Div.innerHTML = `临床诊断：<u>${diagnosis}</u>`;
+            }
+
+            // --- 6. 解析并填充药品容器 ---
+            const medList = medsRaw.split('\n');
+            let medHTML = '';
+            medList.forEach(line => {
+                const parts = line.split('|');
+                if (parts.length >= 2) {
+                    medHTML += `
+                    <div class="med-row">
+                        <div class="med-main"><span>${parts[0]}</span><span>${parts[1]}</span></div>
+                        <div class="med-usage">用法：${parts[2] || ''}</div>
+                    </div>
+                `;
+                }
+            });
+            document.getElementById('out-meds').innerHTML = medHTML +
+                '<div style="text-align:center;color:#999;margin-top:15px;font-size:10pt;">(以下空白)</div>';
+
+            // --- 7. 更新底部医师日期 ---
+            const footerSpans = document.querySelectorAll('.footer-info span');
+            if (footerSpans.length >= 2) {
+                const dateStr = new Date().toISOString().split('T')[0];
+                footerSpans[1].innerText = `日期：${dateStr}`;
+            }
+
+            // --- 8. 生成条形码 ---
+            // 使用门诊号作为条码内容
+            JsBarcode("#barcode", clinicNo, {
+                format: "CODE128",
+                width: 1.2,
+                height: 35,
+                displayValue: true,
+                fontSize: 10,
+                margin: 0
+            });
+            
+            // --- 9. 强制 Paged.js 刷新预览 ---
+            try {
+                if(firstRun && 0) {
+                    firstRun = false; 
+                    return;
+                }
+                if (window.PagedPolyfill) {
+                    window.PagedPolyfill.preview();
+                }
+            } catch (e) {
+                console.log("预览刷新中...");
+            }
+        }
+
+        // 页面加载完成后自动运行一次
+        window.onload = updatePrescription;
+    </script>
+    <script src="https://unpkg.com/pagedjs/dist/paged.polyfill.js"></script>
+
+</body>
+
+</html>
